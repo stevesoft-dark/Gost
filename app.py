@@ -1,31 +1,72 @@
 import os
+import json
+import requests
 from flask import Flask, request
 
 app = Flask(__name__)
 
-# Récupération des tokens depuis les variables d'environnement (sécurité)
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN")
+# --- CONFIGURATION ---
+# On récupère les identifiants depuis Render
+ID_INSTANCE = os.environ.get("ID_INSTANCE")
+API_TOKEN_INSTANCE = os.environ.get("API_TOKEN_INSTANCE")
+
+# L'URL de base de Green API
+API_URL = f"https://api.green-api.com/waInstance{ID_INSTANCE}"
+
+def envoyer_message(chat_id, texte):
+    """Envoie un message via Green API"""
+    url = f"{API_URL}/sendMessage/{API_TOKEN_INSTANCE}"
+    payload = {
+        "chatId": chat_id,
+        "message": texte
+    }
+    headers = {'Content-Type': 'application/json'}
+    
+    try:
+        response = requests.post(url, json=payload, headers=headers)
+        print(f"Réponse envoi : {response.status_code}")
+    except Exception as e:
+        print(f"Erreur d'envoi : {e}")
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Le bot WhatsApp est en ligne !", 200
+    return "Le bot Green API est en ligne !", 200
 
-@app.route("/webhook", methods=["GET", "POST"])
+@app.route("/webhook", methods=["POST"])
 def webhook():
-    # 1. Vérification du Webhook par WhatsApp (GET)
-    if request.method == "GET":
-        token = request.args.get("hub.verify_token")
-        challenge = request.args.get("hub.challenge")
-        if token == VERIFY_TOKEN:
-            return challenge
-        return "Erreur de vérification", 403
+    # Green API envoie les données en JSON via POST
+    data = request.json
+    
+    # Afficher les données reçues dans les logs Render (pour déboguer)
+    # print("Reçu :", json.dumps(data, indent=2))
 
-    # 2. Réception des messages (POST)
-    if request.method == "POST":
-        data = request.json
-        print("Message reçu :", data)
-        # ICI : Ajoute ta logique pour traiter le message
-        return "Reçu", 200
+    try:
+        # On vérifie si c'est un message entrant (incomingMessageReceived)
+        # Et on s'assure que ce n'est pas un message envoyé par nous-mêmes (outgoing)
+        if data.get("typeWebhook") == "incomingMessageReceived":
+            
+            sender_data = data.get("senderData", {})
+            message_data = data.get("messageData", {})
+            
+            # Récupérer l'ID du chat (c'est le numéro de téléphone + @c.us)
+            chat_id = sender_data.get("chatId")
+            
+            # Récupérer le texte du message
+            text_message = message_data.get("textMessageData", {}).get("textMessage")
+
+            if text_message:
+                print(f"Message de {chat_id}: {text_message}")
+                
+                # --- TA LOGIQUE DE RÉPONSE ICI ---
+                reponse = f"Bien reçu via Green API : {text_message}"
+                
+                envoyer_message(chat_id, reponse)
+
+    except Exception as e:
+        print(f"Erreur dans le traitement : {e}")
+
+    # Toujours répondre 200 OK pour dire à Green API qu'on a bien reçu
+    return "OK", 200
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
